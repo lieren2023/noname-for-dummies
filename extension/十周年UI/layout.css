@@ -163,9 +163,9 @@ html {
 
 .hand-cards {
 	display: inline-block;
-	left: 162px;
-	width: calc(100% - 66px);
-	bottom: 0px;
+	left: 166px;
+	width: calc(100% - 72px);
+	bottom: -2px;
 	height: 100%;
 	transition: none;
 	z-index: 3;

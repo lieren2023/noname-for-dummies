@@ -21778,8 +21778,135 @@ if(!(lib.config.extensions.contains("手杀ui")&&lib.config.extension_手杀ui_e
 			update:function(){
 				this.updateHand();
 				this.updateDiscard();
-
 			},
+			// 尝试修复手牌溢出后偶尔会闪屏问题
+			updateHand: function() {
+				// 基础安全检查
+				if (!game.me || !ui.handcards1Container) return;
+				var handNode = ui.handcards1Container.firstChild;
+				if (!handNode) return console.error('hand undefined');
+
+				// 筛选有效卡牌 (排除正在移除的)
+				var cards = [];
+				var count = handNode.childElementCount;
+				for (var i = 0; i < count; i++) {
+					var card = handNode.childNodes[i];
+					if (!card.classList.contains('removing')) {
+						cards.push(card);
+					} else {
+						card.scaled = void 0; // 重置状态以便下次重新计算
+					}
+				}
+
+				if (!cards.length) return;
+
+				// 初始化/获取尺寸缓存
+				if (!decadeUI.dataset.handDataUpdated) {
+					decadeUI.dataset.handDataUpdated = true;
+					decadeUI.dataset.handData = {
+						card: {
+							width: cards[0].offsetWidth,
+							height: cards[0].offsetHeight,
+							scale: decadeUI.getCardBestScale(),
+						},
+						width: ui.handcards1Container.offsetWidth,
+						// height: ui.handcards1Container.offsetHeight,
+					};
+				}
+
+				var handData = decadeUI.dataset.handData;
+				var handW = handData.width;
+				// var handH = handData.height;
+				var cardW = handData.card.width;
+				var cardH = handData.card.height;
+				var scale = handData.card.scale;
+
+				// 定义虚拟缓冲值 (替代 CSS Padding)
+				var shadowX = 3; // 左侧预留3px给阴影
+				var shadowY = -2; // 向上微调2px，防止底部阴影被切
+				var spacing = 1;
+				var scaledCardW = cardW * scale + spacing * 2; 
+				
+				// 计算垂直居中偏移 y，并加上 shadowY 的修正
+				var yBase = (cardH * scale - cardH) / 2;
+				var y = (yBase + shadowY) + 'px'; 
+				// 缩放导致的视觉偏移补偿
+				var scaleOffset = (cardW - cardW * scale) / 2;
+
+				// 处理折叠宽度配置
+				var foldConfig = lib.config['extension_十周年UI_foldCardMinWidth'];
+				var xMin = 82 * scale; // 默认值
+				if (foldConfig === 'cardW') {
+					xMin = scaledCardW; // 不折叠，最小宽度即为卡牌全宽
+				} else if (['62', '72', '82', '92'].includes(String(foldConfig))) {
+					xMin = Number(foldConfig) * scale; // 根据配置设置露出部分的最小宽度
+				}
+
+				// 计算布局逻辑
+				// 总宽度计算：(卡牌总宽) + (左侧阴影空间 shadowX) + (右侧阴影空间 shadowX)
+				var totalRequiredWidthNoOverlap = (scaledCardW * cards.length) + (shadowX * 2);
+				var overflow = totalRequiredWidthNoOverlap > handW;
+				// 卡牌之间的实际间距
+				var currentGap = scaledCardW;
+
+				if (overflow) {
+					// 为了挤进容器，计算理想间距。注意这里要减去两头的阴影空间
+					var idealGap = (handW - scaledCardW - (shadowX * 2)) / (cards.length - 1);
+					// 取理想间距与最小露出宽度的最大值（不能比 xMin 更窄）
+					currentGap = Math.max(idealGap, xMin);
+				}
+
+				// 计算最终内层节点的宽度（必须包含两端阴影空间，否则右侧最后一张牌的阴影会被切）
+				var finalRequiredWidth = (cards.length - 1) * currentGap + scaledCardW + (shadowX * 2);
+
+				// 设置容器状态 (先设置，防止闪屏)
+				// if (finalRequiredWidth >= (handW + 2)) {
+					ui.handcards1Container.classList.add('scrollh');
+					
+					// ui.handcards1Container.style.overflowX = 'scroll';
+					// ui.handcards1Container.style.overflowY = 'hidden';
+					
+					game.dynamicStyle.add(".hand-cards", {
+						overflow: 'scroll hidden'
+					});
+				// } else {
+					// ui.handcards1Container.classList.remove('scrollh');
+					
+					// ui.handcards1Container.style.overflowX = ''; 
+					// ui.handcards1Container.style.overflowY = '';
+					
+					// game.dynamicStyle.removeStyles(".hand-cards", ["overflow"]);
+				// }
+
+				// 应用变换
+				for (var i = 0; i < cards.length; i++) {
+					var card = cards[i];
+
+					// 首次加载时的初始化处理
+					if (!card.scaled) {
+						card.classList.add('transition-none');
+						// 初始化位置：加上 shadowX
+						card.style.transform = 'translate(' + (Math.round(shadowX - scaleOffset)) + 'px,' + y + ')scale(' + scale + ')';
+						card.scaled = true;
+						ui.refresh(card);
+						card.classList.remove('transition-none');
+					}
+
+					// 计算 X 坐标 = (索引 * 间距) - 缩放补偿 + 左侧阴影缓冲
+					var x = Math.round(i * currentGap - scaleOffset + shadowX);
+					
+					var transform = 'translate(' + x + 'px,' + y + ')scale(' + scale + ')';
+					card._transform = transform; // 记录副本，防止重复赋值触发重绘
+					card.classList.remove('drawinghidden');
+					if (card.style.transform !== transform) {
+						card.style.transform = transform;
+					}
+				}
+
+				// 设置内层节点宽度，确保滚动条覆盖到最后一张牌的右侧阴影
+				handNode.style.width = finalRequiredWidth + 'px';
+			},
+			/*
 			updateHand:function(){
 				if (!game.me || !ui.handcards1Container) return;
 				var handNode = ui.handcards1Container.firstChild;
@@ -21843,7 +21970,7 @@ if(!(lib.config.extensions.contains("手杀ui")&&lib.config.extension_手杀ui_e
 					offset = Math.min(Math.abs(offset + spacing * 2 * cards.length) / (cards.length - 1), cardW - xMin);
 				} else {
 					offset = 0;
-					/*手牌居中offset /= 2 手牌靠右offset /= 1 手牌靠左offset = 0*/														
+					// 手牌居中offset /= 2 手牌靠右offset /= 1 手牌靠左offset = 0
 				}
 				
 				var transform, handRequireWidth;
@@ -21885,6 +22012,7 @@ if(!(lib.config.extensions.contains("手杀ui")&&lib.config.extension_手杀ui_e
 				
 				handNode.style.width = handRequireWidth + 'px';
 			},
+			*/
 			updateDiscard:function(){
 				if (!ui.thrown) ui.thrown = [];
 				for (var i = ui.thrown.length - 1; i >= 0; i--){
